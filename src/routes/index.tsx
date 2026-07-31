@@ -23,38 +23,63 @@ export const Route = createFileRoute("/")({
 });
 
 const MODULES = [
-  { to: "/admin", title: "Painel Admin", desc: "Bares, rodadas, caixa, auditoria e equipe. Tudo rastreável." },
-  { to: "/bar", title: "Balcão / POS", desc: "Vende cartela, imprime com QR e conduz o sorteio." },
-  { to: "/tv", title: "Telão ao vivo", desc: "Bola gigante, painel 1–90, prêmio e ganhadores em tempo real." },
-  { to: "/jogar", title: "Cartela digital", desc: "O cliente escaneia o QR e joga direto no celular." },
+  { to: "/admin", title: "Painel Admin", desc: "Bares, rodadas, caixa, auditoria e equipe. Tudo rastreável.", chip: "♠" },
+  { to: "/bar", title: "Balcão / POS", desc: "Vende cartela, imprime com QR e conduz o sorteio.", chip: "♦" },
+  { to: "/tv", title: "Telão ao vivo", desc: "Bola gigante, painel 1–90, prêmio e ganhadores em tempo real.", chip: "♥" },
+  { to: "/jogar", title: "Cartela digital", desc: "O cliente escaneia o QR e joga direto no celular.", chip: "♣" },
 ] as const;
 
 function Index() {
   return (
-    <main className="min-h-screen bg-background">
+    <main className="min-h-screen">
+      <div className="marquee-lights h-1.5 w-full opacity-80" />
+
       <section className="mx-auto max-w-5xl px-6 py-20 text-center">
-        <p className="text-xs uppercase tracking-[0.4em] text-muted-foreground">Bingo 90 bolas · UK style</p>
-        <h1 className="mt-4 text-5xl font-black leading-tight text-foreground sm:text-6xl">
-          O bingo do seu bar, <span className="text-primary">nível profissional</span>
+        <div className="mx-auto mb-6 inline-flex items-center gap-2 rounded-full border border-primary/40 bg-card/60 px-4 py-1.5 text-xs uppercase tracking-[0.35em] text-primary">
+          ★ Welcome to fabulous bingo night ★
+        </div>
+        <h1 className="text-gold-gradient text-6xl leading-[0.95] sm:text-8xl">
+          BINGO ROYALE
         </h1>
-        <p className="mx-auto mt-5 max-w-2xl text-lg text-muted-foreground">
-          Rodadas automáticas a cada X minutos, sorteio auditado bola a bola, cartelas impressas com QR,
-          telão em tempo real e caixa 100% rastreável.
+        <p className="mt-3 text-sm uppercase tracking-[0.45em] text-accent">
+          90 bolas · ao vivo · direto do seu bar
         </p>
-        <div className="mt-8 flex flex-wrap justify-center gap-3">
-          <Button size="lg" asChild><Link to="/bar">Abrir o balcão</Link></Button>
-          <Button size="lg" variant="outline" asChild><Link to="/tv">Ver o telão</Link></Button>
+        <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">
+          A energia dos cassinos de Las Vegas no balcão: rodadas automáticas, sorteio auditado bola a bola,
+          cartelas impressas com QR, telão em tempo real e caixa 100% rastreável.
+        </p>
+        <div className="mt-9 flex flex-wrap justify-center gap-3">
+          <Button size="lg" className="gold-frame font-display text-lg tracking-widest" asChild>
+            <Link to="/bar">ABRIR O BALCÃO</Link>
+          </Button>
+          <Button
+            size="lg"
+            variant="outline"
+            className="font-display border-accent/60 text-lg tracking-widest text-accent hover:bg-accent hover:text-accent-foreground"
+            asChild
+          >
+            <Link to="/tv">VER O TELÃO</Link>
+          </Button>
         </div>
       </section>
 
       <section className="mx-auto grid max-w-5xl gap-4 px-6 pb-24 sm:grid-cols-2">
         {MODULES.map((m) => (
-          <Link key={m.to} to={m.to} className="group rounded-2xl bg-card p-6 ring-1 ring-border transition hover:ring-primary">
-            <h2 className="text-xl font-bold text-foreground group-hover:text-primary">{m.title}</h2>
+          <Link
+            key={m.to}
+            to={m.to}
+            className="group relative overflow-hidden rounded-2xl border border-border bg-card/80 p-6 transition hover:border-primary hover:shadow-[var(--shadow-gold)]"
+          >
+            <span className="absolute -right-4 -top-6 text-8xl text-primary/10 transition group-hover:text-primary/25">
+              {m.chip}
+            </span>
+            <h2 className="text-2xl text-primary">{m.title}</h2>
             <p className="mt-2 text-sm text-muted-foreground">{m.desc}</p>
           </Link>
         ))}
       </section>
+
+      <div className="marquee-lights h-1.5 w-full opacity-80" />
     </main>
   );
 }

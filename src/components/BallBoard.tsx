@@ -8,10 +8,10 @@ export function BallBoard({ drawn }: { drawn: number[] }) {
         <div
           key={n}
           className={cn(
-            "flex aspect-square items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-colors sm:text-sm",
+            "flex aspect-square items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-all sm:text-sm",
             set.has(n)
-              ? "bg-accent text-accent-foreground ring-2 ring-primary"
-              : "bg-muted/40 text-muted-foreground",
+              ? "bg-accent text-accent-foreground shadow-[0_0_14px_var(--color-accent)] ring-2 ring-primary"
+              : "bg-muted/40 text-muted-foreground ring-1 ring-border",
           )}
         >
           {n}
@@ -23,8 +23,9 @@ export function BallBoard({ drawn }: { drawn: number[] }) {
 
 export function BigBall({ value }: { value: number | null }) {
   return (
-    <div className="relative flex size-40 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_0_60px_-10px_var(--color-primary)] sm:size-56">
-      <span className="text-6xl font-black tabular-nums sm:text-8xl">{value ?? "--"}</span>
+    <div className="animate-vegas-pulse relative flex size-40 items-center justify-center rounded-full bg-[image:var(--gradient-gold)] text-primary-foreground ring-4 ring-accent/60 sm:size-56">
+      <span className="absolute inset-3 rounded-full ring-2 ring-primary-foreground/25" />
+      <span className="font-display text-6xl tabular-nums sm:text-8xl">{value ?? "--"}</span>
     </div>
   );
 }
