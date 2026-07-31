@@ -1,0 +1,500 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+
+export const bootstrapAdmin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { audit } = await import("./bingo.server");
+    const { count } = await supabaseAdmin
+      .from("user_roles")
+      .select("id", { count: "exact", head: true })
+      .eq("role", "admin");
+    if ((count ?? 0) > 0) return { promoted: false };
+    const { data: venue } = await supabaseAdmin.from("venues").select("id").limit(1).maybeSingle();
+    await supabaseAdmin
+      .from("user_roles")
+      .insert({ user_id: context.userId, role: "admin", venue_id: venue?.id ?? null });
+    await audit(supabaseAdmin, {
+      actor_id: context.userId,
+      action: "bootstrap_admin",
+      entity: "user_roles",
+    });
+    return { promoted: true };
+  });
+
+export const getMyAccess = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { resolveActor } = await import("./bingo.server");
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    const { data: profile } = await context.supabase
+      .from("profiles")
+      .select("display_name, phone")
+      .eq("id", context.userId)
+      .maybeSingle();
+    return { ...actor, displayName: (profile as any)?.display_name ?? null };
+  });
+
+export const createRound = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ venueId: z.string().uuid(), minutesAhead: z.number().min(0).max(240) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveActor, assertVenueAccess, getVenue, insertRound, audit } = await import(
+      "./bingo.server"
+    );
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    assertVenueAccess(actor, data.venueId);
+    const venue = await getVenue(supabaseAdmin as any, data.venueId);
+    const round = await insertRound(supabaseAdmin as any, venue, context.userId, data.minutesAhead);
+    await audit(supabaseAdmin as any, {
+      actor_id: context.userId,
+      venue_id: data.venueId,
+      action: "round_created",
+      entity: "rounds",
+      entity_id: round.id,
+      payload: { code: round.code, scheduled_at: round.scheduled_at },
+    });
+    return round;
+  });
+
+export const setRoundStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        roundId: z.string().uuid(),
+        status: z.enum(["scheduled", "selling", "running", "paused", "finished", "cancelled"]),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveActor, assertVenueAccess, audit } = await import("./bingo.server");
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    const { data: round } = await supabaseAdmin
+      .from("rounds")
+      .select("*")
+      .eq("id", data.roundId)
+      .maybeSingle();
+    if (!round) throw new Error("Rodada não encontrada.");
+    assertVenueAccess(actor, (round as any).venue_id);
+    const patch: {
+      status: typeof data.status;
+      started_at?: string;
+      finished_at?: string;
+    } = { status: data.status };
+    if (data.status === "running" && !(round as any).started_at)
+      patch.started_at = new Date().toISOString();
+    if (data.status === "finished") patch.finished_at = new Date().toISOString();
+    const { data: updated, error } = await supabaseAdmin
+      .from("rounds")
+      .update(patch)
+      .eq("id", data.roundId)
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    await audit(supabaseAdmin as any, {
+      actor_id: context.userId,
+      venue_id: (round as any).venue_id,
+      action: `round_${data.status}`,
+      entity: "rounds",
+      entity_id: data.roundId,
+    });
+    return updated;
+  });
+
+export const sellCards = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        roundId: z.string().uuid(),
+        quantity: z.number().int().min(1).max(50),
+        source: z.enum(["app", "printed"]),
+        ownerLabel: z.string().trim().max(80).optional(),
+        paid: z.boolean().default(true),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveActor, assertVenueAccess, buildCards, serialFor, audit } = await import(
+      "./bingo.server"
+    );
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    const { data: round } = await supabaseAdmin
+      .from("rounds")
+      .select("*")
+      .eq("id", data.roundId)
+      .maybeSingle();
+    if (!round) throw new Error("Rodada não encontrada.");
+    if (["finished", "cancelled"].includes((round as any).status))
+      throw new Error("Rodada encerrada, não dá pra vender cartela.");
+    assertVenueAccess(actor, (round as any).venue_id);
+
+    const { count } = await supabaseAdmin
+      .from("cards")
+      .select("id", { count: "exact", head: true })
+      .eq("round_id", data.roundId);
+    const start = (count ?? 0) + 1;
+    const price = Number((round as any).card_price);
+    const rows = buildCards(data.quantity).map((numbers, i) => ({
+      round_id: data.roundId,
+      venue_id: (round as any).venue_id,
+      serial: serialFor((round as any).code, start + i),
+      numbers: numbers as any,
+      source: data.source,
+      owner_label: data.ownerLabel || null,
+      price,
+      paid: data.paid,
+      sold_by: context.userId,
+    }));
+    const { data: cards, error } = await supabaseAdmin.from("cards").insert(rows).select("*");
+    if (error) throw new Error(error.message);
+
+    if (data.paid) {
+      await supabaseAdmin.from("ledger").insert(
+        (cards as any[]).map((c) => ({
+          venue_id: (round as any).venue_id,
+          round_id: data.roundId,
+          card_id: c.id,
+          type: "card_sale",
+          amount: price,
+          actor_id: context.userId,
+          note: `Venda cartela ${c.serial} (${data.source === "app" ? "app" : "impressa"})`,
+        })),
+      );
+      const newPot =
+        Number((round as any).pot) +
+        (price * data.quantity * Number((round as any).prize_percent)) / 100;
+      await supabaseAdmin.from("rounds").update({ pot: newPot }).eq("id", data.roundId);
+    }
+
+    await audit(supabaseAdmin as any, {
+      actor_id: context.userId,
+      venue_id: (round as any).venue_id,
+      action: "cards_sold",
+      entity: "cards",
+      entity_id: data.roundId,
+      payload: { quantity: data.quantity, source: data.source, paid: data.paid },
+    });
+    return cards;
+  });
+
+export const drawBall = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ roundId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveActor, assertVenueAccess, pickBall, audit } = await import("./bingo.server");
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    const { data: round } = await supabaseAdmin
+      .from("rounds")
+      .select("*")
+      .eq("id", data.roundId)
+      .maybeSingle();
+    if (!round) throw new Error("Rodada não encontrada.");
+    assertVenueAccess(actor, (round as any).venue_id);
+    if ((round as any).status !== "running") throw new Error("A rodada não está rodando.");
+
+    const drawn: number[] = (round as any).drawn_numbers ?? [];
+    const ball = pickBall(drawn);
+    const position = drawn.length + 1;
+    const { error: drawError } = await supabaseAdmin
+      .from("draws")
+      .insert({ round_id: data.roundId, ball, position, drawn_by: context.userId });
+    if (drawError) throw new Error(drawError.message);
+    const { data: updated, error } = await supabaseAdmin
+      .from("rounds")
+      .update({ drawn_numbers: [...drawn, ball] })
+      .eq("id", data.roundId)
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    await audit(supabaseAdmin as any, {
+      actor_id: context.userId,
+      venue_id: (round as any).venue_id,
+      action: "ball_drawn",
+      entity: "draws",
+      entity_id: data.roundId,
+      payload: { ball, position },
+    });
+    return { ball, position, round: updated };
+  });
+
+export const confirmWinner = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        roundId: z.string().uuid(),
+        cardId: z.string().uuid(),
+        pattern: z.enum(["line", "double_line", "full_house"]),
+        prize: z.number().min(0),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveActor, assertVenueAccess, audit } = await import("./bingo.server");
+    const { evaluateCard } = await import("./bingo");
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    const { data: round } = await supabaseAdmin
+      .from("rounds")
+      .select("*")
+      .eq("id", data.roundId)
+      .maybeSingle();
+    if (!round) throw new Error("Rodada não encontrada.");
+    assertVenueAccess(actor, (round as any).venue_id);
+    const { data: card } = await supabaseAdmin
+      .from("cards")
+      .select("*")
+      .eq("id", data.cardId)
+      .maybeSingle();
+    if (!card) throw new Error("Cartela não encontrada.");
+
+    const result = evaluateCard((card as any).numbers, (round as any).drawn_numbers ?? []);
+    if (!result[data.pattern]) throw new Error("Essa cartela ainda não bateu esse prêmio.");
+
+    const { error } = await supabaseAdmin.from("winners").insert({
+      round_id: data.roundId,
+      card_id: data.cardId,
+      pattern: data.pattern,
+      ball_count: ((round as any).drawn_numbers ?? []).length,
+      prize: data.prize,
+      confirmed_by: context.userId,
+    });
+    if (error) throw new Error(error.message);
+    if (data.prize > 0) {
+      await supabaseAdmin.from("ledger").insert({
+        venue_id: (round as any).venue_id,
+        round_id: data.roundId,
+        card_id: data.cardId,
+        type: "prize_payout",
+        amount: -Math.abs(data.prize),
+        actor_id: context.userId,
+        note: `Prêmio ${data.pattern} cartela ${(card as any).serial}`,
+      });
+    }
+    await audit(supabaseAdmin as any, {
+      actor_id: context.userId,
+      venue_id: (round as any).venue_id,
+      action: "winner_confirmed",
+      entity: "winners",
+      entity_id: data.cardId,
+      payload: { pattern: data.pattern, prize: data.prize },
+    });
+    return { ok: true };
+  });
+
+export const claimCard = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ token: z.string().trim().min(6).max(64) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { audit } = await import("./bingo.server");
+    const { data: card } = await supabaseAdmin
+      .from("cards")
+      .select("*")
+      .eq("claim_token", data.token)
+      .maybeSingle();
+    if (!card) throw new Error("Cartela inválida.");
+    if ((card as any).owner_id && (card as any).owner_id !== context.userId)
+      throw new Error("Essa cartela já pertence a outro jogador.");
+    if (!(card as any).owner_id) {
+      await supabaseAdmin
+        .from("cards")
+        .update({ owner_id: context.userId })
+        .eq("id", (card as any).id);
+      await audit(supabaseAdmin as any, {
+        actor_id: context.userId,
+        venue_id: (card as any).venue_id,
+        action: "card_claimed",
+        entity: "cards",
+        entity_id: (card as any).id,
+      });
+    }
+    return { cardId: (card as any).id, roundId: (card as any).round_id };
+  });
+
+export const getMyCard = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ cardId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: card, error } = await context.supabase
+      .from("cards")
+      .select("id, serial, numbers, round_id, source, paid, owner_label")
+      .eq("id", data.cardId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!card) throw new Error("Cartela não encontrada.");
+    return card;
+  });
+
+export const listMyCards = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await context.supabase
+      .from("cards")
+      .select("id, serial, numbers, round_id, paid, created_at, rounds(code, status, drawn_numbers)")
+      .order("created_at", { ascending: false })
+      .limit(30);
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  });
+
+export const listRoundCards = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ roundId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: cards, error } = await context.supabase
+      .from("cards")
+      .select("*")
+      .eq("round_id", data.roundId)
+      .order("serial");
+    if (error) throw new Error(error.message);
+    return cards ?? [];
+  });
+
+export const getAdminOverview = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { resolveActor } = await import("./bingo.server");
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    const [venues, rounds, ledger, audit] = await Promise.all([
+      context.supabase.from("venues").select("*").order("name"),
+      context.supabase
+        .from("rounds")
+        .select("*, venues(name)")
+        .order("scheduled_at", { ascending: false })
+        .limit(30),
+      context.supabase.from("ledger").select("*").order("created_at", { ascending: false }).limit(60),
+      context.supabase.from("audit_log").select("*").order("created_at", { ascending: false }).limit(60),
+    ]);
+    return {
+      actor,
+      venues: venues.data ?? [],
+      rounds: rounds.data ?? [],
+      ledger: ledger.data ?? [],
+      audit: audit.data ?? [],
+    };
+  });
+
+export const updateVenue = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        venueId: z.string().uuid(),
+        round_interval_minutes: z.number().int().min(1).max(180),
+        card_price: z.number().min(0).max(1000),
+        prize_percent: z.number().int().min(0).max(100),
+        auto_draw_seconds: z.number().int().min(2).max(60),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveActor, assertVenueAccess, audit } = await import("./bingo.server");
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    assertVenueAccess(actor, data.venueId);
+    const { venueId, ...patch } = data;
+    const { error } = await supabaseAdmin.from("venues").update(patch).eq("id", venueId);
+    if (error) throw new Error(error.message);
+    await audit(supabaseAdmin as any, {
+      actor_id: context.userId,
+      venue_id: venueId,
+      action: "venue_updated",
+      entity: "venues",
+      entity_id: venueId,
+      payload: patch,
+    });
+    return { ok: true };
+  });
+
+export const grantRole = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        email: z.string().email(),
+        role: z.enum(["admin", "bar", "player"]),
+        venueId: z.string().uuid().nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveActor, audit } = await import("./bingo.server");
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    if (!actor.isAdmin) throw new Error("Só administrador pode dar papel.");
+    const { data: list } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    const target = list?.users.find(
+      (u) => (u.email ?? "").toLowerCase() === data.email.toLowerCase(),
+    );
+    if (!target) throw new Error("Usuário não encontrado. Peça pra ele criar a conta primeiro.");
+    const { error } = await supabaseAdmin
+      .from("user_roles")
+      .upsert(
+        { user_id: target.id, role: data.role, venue_id: data.venueId ?? null },
+        { onConflict: "user_id,role" },
+      );
+    if (error) throw new Error(error.message);
+    if (data.venueId) {
+      await supabaseAdmin.from("profiles").update({ venue_id: data.venueId }).eq("id", target.id);
+    }
+    await audit(supabaseAdmin as any, {
+      actor_id: context.userId,
+      venue_id: data.venueId ?? null,
+      action: "role_granted",
+      entity: "user_roles",
+      entity_id: target.id,
+      payload: { email: data.email, role: data.role },
+    });
+    return { ok: true };
+  });
+
+export const createVenue = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        name: z.string().trim().min(2).max(80),
+        slug: z
+          .string()
+          .trim()
+          .min(2)
+          .max(40)
+          .regex(/^[a-z0-9-]+$/, "Use apenas letras minúsculas, números e hífen"),
+        address: z.string().trim().max(160).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveActor, audit } = await import("./bingo.server");
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    if (!actor.isAdmin) throw new Error("Só administrador pode criar bar.");
+    const { data: venue, error } = await supabaseAdmin
+      .from("venues")
+      .insert({ name: data.name, slug: data.slug, address: data.address ?? null })
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    await audit(supabaseAdmin as any, {
+      actor_id: context.userId,
+      venue_id: (venue as any).id,
+      action: "venue_created",
+      entity: "venues",
+      entity_id: (venue as any).id,
+      payload: { name: data.name },
+    });
+    return venue;
+  });
