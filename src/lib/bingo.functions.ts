@@ -83,7 +83,11 @@ export const setRoundStatus = createServerFn({ method: "POST" })
       .maybeSingle();
     if (!round) throw new Error("Rodada não encontrada.");
     assertVenueAccess(actor, (round as any).venue_id);
-    const patch: Record<string, unknown> = { status: data.status };
+    const patch: {
+      status: typeof data.status;
+      started_at?: string;
+      finished_at?: string;
+    } = { status: data.status };
     if (data.status === "running" && !(round as any).started_at)
       patch.started_at = new Date().toISOString();
     if (data.status === "finished") patch.finished_at = new Date().toISOString();
