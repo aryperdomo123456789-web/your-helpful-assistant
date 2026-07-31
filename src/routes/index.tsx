@@ -27,6 +27,7 @@ const MODULES = [
   { to: "/bar", title: "Balcão / POS", desc: "Vende cartela, imprime com QR e conduz o sorteio.", chip: "♦" },
   { to: "/tv", title: "Telão ao vivo", desc: "Bola gigante, painel 1–90, prêmio e ganhadores em tempo real.", chip: "♥" },
   { to: "/jogar", title: "Cartela digital", desc: "O cliente escaneia o QR e joga direto no celular.", chip: "♣" },
+  { to: "/online", title: "Sala Online", desc: "Carteira digital, compra de cartela e sorteio verificável.", chip: "★" },
 ] as const;
 
 function Index() {
@@ -59,6 +60,14 @@ function Index() {
             asChild
           >
             <Link to="/tv">VER O TELÃO</Link>
+          </Button>
+          <Button
+            size="lg"
+            variant="secondary"
+            className="font-display text-lg tracking-widest"
+            asChild
+          >
+            <Link to="/online">JOGAR ONLINE</Link>
           </Button>
         </div>
       </section>

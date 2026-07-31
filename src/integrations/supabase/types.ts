@@ -102,6 +102,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "cards_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "rounds_public"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "cards_venue_id_fkey"
             columns: ["venue_id"]
             isOneToOne: false
@@ -141,6 +148,13 @@ export type Database = {
             columns: ["round_id"]
             isOneToOne: false
             referencedRelation: "rounds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "draws_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "rounds_public"
             referencedColumns: ["id"]
           },
         ]
@@ -192,6 +206,13 @@ export type Database = {
             columns: ["round_id"]
             isOneToOne: false
             referencedRelation: "rounds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ledger_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "rounds_public"
             referencedColumns: ["id"]
           },
           {
@@ -248,9 +269,17 @@ export type Database = {
           drawn_numbers: number[]
           finished_at: string | null
           id: string
+          mode: Database["public"]["Enums"]["round_mode"]
           pot: number
+          prize_double_percent: number
+          prize_full_percent: number
+          prize_line_percent: number
           prize_percent: number
+          sales_close_at: string | null
           scheduled_at: string
+          seed_revealed_at: string | null
+          server_seed: string | null
+          server_seed_hash: string | null
           started_at: string | null
           status: Database["public"]["Enums"]["round_status"]
           updated_at: string
@@ -265,9 +294,17 @@ export type Database = {
           drawn_numbers?: number[]
           finished_at?: string | null
           id?: string
+          mode?: Database["public"]["Enums"]["round_mode"]
           pot?: number
+          prize_double_percent?: number
+          prize_full_percent?: number
+          prize_line_percent?: number
           prize_percent?: number
+          sales_close_at?: string | null
           scheduled_at?: string
+          seed_revealed_at?: string | null
+          server_seed?: string | null
+          server_seed_hash?: string | null
           started_at?: string | null
           status?: Database["public"]["Enums"]["round_status"]
           updated_at?: string
@@ -282,9 +319,17 @@ export type Database = {
           drawn_numbers?: number[]
           finished_at?: string | null
           id?: string
+          mode?: Database["public"]["Enums"]["round_mode"]
           pot?: number
+          prize_double_percent?: number
+          prize_full_percent?: number
+          prize_line_percent?: number
           prize_percent?: number
+          sales_close_at?: string | null
           scheduled_at?: string
+          seed_revealed_at?: string | null
+          server_seed?: string | null
+          server_seed_hash?: string | null
           started_at?: string | null
           status?: Database["public"]["Enums"]["round_status"]
           updated_at?: string
@@ -340,6 +385,8 @@ export type Database = {
           card_price: number
           created_at: string
           id: string
+          is_online: boolean
+          max_cards_per_player: number
           name: string
           prize_percent: number
           round_interval_minutes: number
@@ -353,6 +400,8 @@ export type Database = {
           card_price?: number
           created_at?: string
           id?: string
+          is_online?: boolean
+          max_cards_per_player?: number
           name: string
           prize_percent?: number
           round_interval_minutes?: number
@@ -366,11 +415,120 @@ export type Database = {
           card_price?: number
           created_at?: string
           id?: string
+          is_online?: boolean
+          max_cards_per_player?: number
           name?: string
           prize_percent?: number
           round_interval_minutes?: number
           slug?: string
           updated_at?: string
+        }
+        Relationships: []
+      }
+      wallet_transactions: {
+        Row: {
+          actor_id: string | null
+          amount: number
+          balance_after: number
+          card_id: string | null
+          created_at: string
+          id: string
+          note: string | null
+          reference: string | null
+          round_id: string | null
+          type: Database["public"]["Enums"]["wallet_tx_type"]
+          user_id: string
+          wallet_id: string
+        }
+        Insert: {
+          actor_id?: string | null
+          amount: number
+          balance_after: number
+          card_id?: string | null
+          created_at?: string
+          id?: string
+          note?: string | null
+          reference?: string | null
+          round_id?: string | null
+          type: Database["public"]["Enums"]["wallet_tx_type"]
+          user_id: string
+          wallet_id: string
+        }
+        Update: {
+          actor_id?: string | null
+          amount?: number
+          balance_after?: number
+          card_id?: string | null
+          created_at?: string
+          id?: string
+          note?: string | null
+          reference?: string | null
+          round_id?: string | null
+          type?: Database["public"]["Enums"]["wallet_tx_type"]
+          user_id?: string
+          wallet_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wallet_transactions_card_id_fkey"
+            columns: ["card_id"]
+            isOneToOne: false
+            referencedRelation: "cards"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wallet_transactions_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "rounds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wallet_transactions_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "rounds_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wallet_transactions_wallet_id_fkey"
+            columns: ["wallet_id"]
+            isOneToOne: false
+            referencedRelation: "wallets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      wallets: {
+        Row: {
+          balance: number
+          blocked: boolean
+          created_at: string
+          id: string
+          total_deposited: number
+          total_withdrawn: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          balance?: number
+          blocked?: boolean
+          created_at?: string
+          id?: string
+          total_deposited?: number
+          total_withdrawn?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          balance?: number
+          blocked?: boolean
+          created_at?: string
+          id?: string
+          total_deposited?: number
+          total_withdrawn?: number
+          updated_at?: string
+          user_id?: string
         }
         Relationships: []
       }
@@ -420,11 +578,100 @@ export type Database = {
             referencedRelation: "rounds"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "winners_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "rounds_public"
+            referencedColumns: ["id"]
+          },
         ]
       }
     }
     Views: {
-      [_ in never]: never
+      rounds_public: {
+        Row: {
+          auto_draw: boolean | null
+          card_price: number | null
+          code: string | null
+          created_at: string | null
+          drawn_numbers: number[] | null
+          finished_at: string | null
+          id: string | null
+          mode: Database["public"]["Enums"]["round_mode"] | null
+          pot: number | null
+          prize_double_percent: number | null
+          prize_full_percent: number | null
+          prize_line_percent: number | null
+          prize_percent: number | null
+          sales_close_at: string | null
+          scheduled_at: string | null
+          seed_revealed_at: string | null
+          server_seed: string | null
+          server_seed_hash: string | null
+          started_at: string | null
+          status: Database["public"]["Enums"]["round_status"] | null
+          updated_at: string | null
+          venue_id: string | null
+        }
+        Insert: {
+          auto_draw?: boolean | null
+          card_price?: number | null
+          code?: string | null
+          created_at?: string | null
+          drawn_numbers?: number[] | null
+          finished_at?: string | null
+          id?: string | null
+          mode?: Database["public"]["Enums"]["round_mode"] | null
+          pot?: number | null
+          prize_double_percent?: number | null
+          prize_full_percent?: number | null
+          prize_line_percent?: number | null
+          prize_percent?: number | null
+          sales_close_at?: string | null
+          scheduled_at?: string | null
+          seed_revealed_at?: string | null
+          server_seed?: never
+          server_seed_hash?: string | null
+          started_at?: string | null
+          status?: Database["public"]["Enums"]["round_status"] | null
+          updated_at?: string | null
+          venue_id?: string | null
+        }
+        Update: {
+          auto_draw?: boolean | null
+          card_price?: number | null
+          code?: string | null
+          created_at?: string | null
+          drawn_numbers?: number[] | null
+          finished_at?: string | null
+          id?: string | null
+          mode?: Database["public"]["Enums"]["round_mode"] | null
+          pot?: number | null
+          prize_double_percent?: number | null
+          prize_full_percent?: number | null
+          prize_line_percent?: number | null
+          prize_percent?: number | null
+          sales_close_at?: string | null
+          scheduled_at?: string | null
+          seed_revealed_at?: string | null
+          server_seed?: never
+          server_seed_hash?: string | null
+          started_at?: string | null
+          status?: Database["public"]["Enums"]["round_status"] | null
+          updated_at?: string | null
+          venue_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rounds_venue_id_fkey"
+            columns: ["venue_id"]
+            isOneToOne: false
+            referencedRelation: "venues"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       has_role: {
@@ -436,11 +683,44 @@ export type Database = {
       }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
       staff_venue: { Args: { _user_id: string }; Returns: string }
+      wallet_move: {
+        Args: {
+          _actor_id?: string
+          _amount: number
+          _card_id?: string
+          _note?: string
+          _reference?: string
+          _round_id?: string
+          _type: Database["public"]["Enums"]["wallet_tx_type"]
+          _user_id: string
+        }
+        Returns: {
+          actor_id: string | null
+          amount: number
+          balance_after: number
+          card_id: string | null
+          created_at: string
+          id: string
+          note: string | null
+          reference: string | null
+          round_id: string | null
+          type: Database["public"]["Enums"]["wallet_tx_type"]
+          user_id: string
+          wallet_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "wallet_transactions"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
     }
     Enums: {
       app_role: "admin" | "bar" | "player"
       card_source: "app" | "printed"
       ledger_type: "card_sale" | "prize_payout" | "adjustment" | "refund"
+      round_mode: "venue" | "online"
       round_status:
         | "scheduled"
         | "selling"
@@ -448,6 +728,13 @@ export type Database = {
         | "paused"
         | "finished"
         | "cancelled"
+      wallet_tx_type:
+        | "deposit"
+        | "withdrawal"
+        | "card_purchase"
+        | "prize"
+        | "refund"
+        | "adjustment"
       win_pattern: "line" | "double_line" | "full_house"
     }
     CompositeTypes: {
@@ -579,6 +866,7 @@ export const Constants = {
       app_role: ["admin", "bar", "player"],
       card_source: ["app", "printed"],
       ledger_type: ["card_sale", "prize_payout", "adjustment", "refund"],
+      round_mode: ["venue", "online"],
       round_status: [
         "scheduled",
         "selling",
@@ -586,6 +874,14 @@ export const Constants = {
         "paused",
         "finished",
         "cancelled",
+      ],
+      wallet_tx_type: [
+        "deposit",
+        "withdrawal",
+        "card_purchase",
+        "prize",
+        "refund",
+        "adjustment",
       ],
       win_pattern: ["line", "double_line", "full_house"],
     },
