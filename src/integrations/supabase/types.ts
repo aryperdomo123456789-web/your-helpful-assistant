@@ -259,6 +259,39 @@ export type Database = {
           },
         ]
       }
+      round_seeds: {
+        Row: {
+          created_at: string
+          round_id: string
+          server_seed: string
+        }
+        Insert: {
+          created_at?: string
+          round_id: string
+          server_seed: string
+        }
+        Update: {
+          created_at?: string
+          round_id?: string
+          server_seed?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "round_seeds_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: true
+            referencedRelation: "rounds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "round_seeds_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: true
+            referencedRelation: "rounds_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       rounds: {
         Row: {
           auto_draw: boolean
@@ -278,7 +311,6 @@ export type Database = {
           sales_close_at: string | null
           scheduled_at: string
           seed_revealed_at: string | null
-          server_seed: string | null
           server_seed_hash: string | null
           started_at: string | null
           status: Database["public"]["Enums"]["round_status"]
@@ -303,7 +335,6 @@ export type Database = {
           sales_close_at?: string | null
           scheduled_at?: string
           seed_revealed_at?: string | null
-          server_seed?: string | null
           server_seed_hash?: string | null
           started_at?: string | null
           status?: Database["public"]["Enums"]["round_status"]
@@ -328,7 +359,6 @@ export type Database = {
           sales_close_at?: string | null
           scheduled_at?: string
           seed_revealed_at?: string | null
-          server_seed?: string | null
           server_seed_hash?: string | null
           started_at?: string | null
           status?: Database["public"]["Enums"]["round_status"]
@@ -682,6 +712,7 @@ export type Database = {
         Returns: boolean
       }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
+      revealed_seed: { Args: { _round_id: string }; Returns: string }
       staff_venue: { Args: { _user_id: string }; Returns: string }
       wallet_move: {
         Args: {
