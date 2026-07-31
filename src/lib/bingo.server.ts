@@ -1,0 +1,91 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { generateCard, roundCode } from "./bingo";
+
+type Client = SupabaseClient<any, any, any>;
+
+export type Actor = {
+  userId: string;
+  isAdmin: boolean;
+  venueId: string | null;
+};
+
+export async function resolveActor(supabase: Client, userId: string): Promise<Actor> {
+  const { data, error } = await supabase
+    .from("user_roles")
+    .select("role, venue_id")
+    .eq("user_id", userId);
+  if (error) throw new Error(error.message);
+  const isAdmin = (data ?? []).some((r: any) => r.role === "admin");
+  const staff = (data ?? []).find((r: any) => r.role === "bar");
+  return { userId, isAdmin, venueId: staff?.venue_id ?? null };
+}
+
+export function assertVenueAccess(actor: Actor, venueId: string) {
+  if (actor.isAdmin) return;
+  if (actor.venueId && actor.venueId === venueId) return;
+  throw new Error("Sem permissão para operar este bar.");
+}
+
+export async function audit(
+  admin: Client,
+  entry: {
+    actor_id: string | null;
+    venue_id?: string | null;
+    action: string;
+    entity?: string;
+    entity_id?: string | null;
+    payload?: unknown;
+  },
+) {
+  await admin.from("audit_log").insert({
+    actor_id: entry.actor_id,
+    venue_id: entry.venue_id ?? null,
+    action: entry.action,
+    entity: entry.entity ?? null,
+    entity_id: entry.entity_id ?? null,
+    payload: (entry.payload ?? null) as any,
+  });
+}
+
+export async function getVenue(admin: Client, venueId: string) {
+  const { data, error } = await admin.from("venues").select("*").eq("id", venueId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Bar não encontrado.");
+  return data as any;
+}
+
+export async function insertRound(admin: Client, venue: any, actorId: string, minutesAhead: number) {
+  const scheduledAt = new Date(Date.now() + minutesAhead * 60_000).toISOString();
+  const { data, error } = await admin
+    .from("rounds")
+    .insert({
+      venue_id: venue.id,
+      code: roundCode(),
+      status: "selling",
+      scheduled_at: scheduledAt,
+      card_price: venue.card_price,
+      prize_percent: venue.prize_percent,
+      created_by: actorId,
+    })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  return data as any;
+}
+
+export function buildCards(count: number) {
+  return Array.from({ length: count }, () => generateCard());
+}
+
+export function serialFor(roundCodeValue: string, index: number) {
+  return `${roundCodeValue}-${String(index).padStart(4, "0")}`;
+}
+
+export function pickBall(drawn: number[]): number {
+  const remaining: number[] = [];
+  for (let n = 1; n <= 90; n++) if (!drawn.includes(n)) remaining.push(n);
+  if (remaining.length === 0) throw new Error("Todas as 90 bolas já foram sorteadas.");
+  const bytes = new Uint32Array(1);
+  crypto.getRandomValues(bytes);
+  return remaining[bytes[0] % remaining.length];
+}
