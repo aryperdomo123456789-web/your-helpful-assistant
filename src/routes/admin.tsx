@@ -198,6 +198,26 @@ function AdminPage() {
             ))}
           </TabsContent>
 
+          <TabsContent value="economy" className="space-y-4">
+            <EconomyGuide />
+            {data.venues.map((v: any) => (
+              <EconomyCard
+                key={v.id}
+                venue={v}
+                busy={busy}
+                onSave={(patch) =>
+                  action(
+                    () => doUpdateVenue({ data: { venueId: v.id, ...patch } }),
+                    "Economia atualizada. Vale a partir da próxima rodada.",
+                  )
+                }
+              />
+            ))}
+            {data.venues.length === 0 && (
+              <p className="text-sm text-muted-foreground">Crie um bar na aba "Bares" para configurar a economia.</p>
+            )}
+          </TabsContent>
+
           <TabsContent value="rounds">
             <Card><CardContent className="p-0">
               {/* rodadas */}
