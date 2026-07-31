@@ -225,7 +225,7 @@ export const drawBall = createServerFn({ method: "POST" })
     if ((round as any).status !== "running") throw new Error("A rodada não está rodando.");
 
     const drawn: number[] = (round as any).drawn_numbers ?? [];
-    const ball = pickBall(drawn);
+    const ball = await pickBall(round as any);
     const position = drawn.length + 1;
     const { error: drawError } = await supabaseAdmin
       .from("draws")
