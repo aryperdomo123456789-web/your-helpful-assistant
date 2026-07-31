@@ -13,6 +13,7 @@ import {
   sellCards,
   setRoundStatus,
   confirmWinner,
+  adjustWallet,
 } from "@/lib/bingo.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,6 +49,7 @@ function BarPage() {
   const doStatus = useServerFn(setRoundStatus);
   const doCards = useServerFn(listRoundCards);
   const doWinner = useServerFn(confirmWinner);
+  const doWallet = useServerFn(adjustWallet);
 
   const [venue, setVenue] = useState<any>(null);
   const [round, setRound] = useState<any>(null);
@@ -56,6 +58,8 @@ function BarPage() {
   const [ownerLabel, setOwnerLabel] = useState("");
   const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [walletEmail, setWalletEmail] = useState("");
+  const [walletAmount, setWalletAmount] = useState(20);
   const autoRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -176,6 +180,22 @@ function BarPage() {
                 onClick={() => action(() => doCreateRound({ data: { venueId: venue.id, minutesAhead: 0 } }), "Rodada aberta!")}>
                 Abrir agora
               </Button>
+              <Button variant="secondary" disabled={busy || !venue}
+                onClick={() =>
+                  action(
+                    () =>
+                      doCreateRound({
+                        data: {
+                          venueId: venue.id,
+                          minutesAhead: venue.round_interval_minutes,
+                          mode: "online",
+                        },
+                      }),
+                    "Sala online aberta!",
+                  )
+                }>
+                Abrir sala online
+              </Button>
             </CardContent>
           </Card>
         ) : (
@@ -185,6 +205,7 @@ function BarPage() {
                 <CardTitle>
                   Rodada {round.code}{" "}
                   <Badge variant="secondary">{ROUND_STATUS_LABEL[round.status]}</Badge>
+                  {round.mode === "online" && <Badge className="ml-2">Online</Badge>}
                 </CardTitle>
                 <span className="text-lg font-bold text-primary">{formatMoney(round.pot)}</span>
               </CardHeader>
@@ -217,6 +238,9 @@ function BarPage() {
                     </label>
                   </div>
                   <BallBoard drawn={drawn} />
+                  <p className="break-all font-mono text-[11px] text-muted-foreground">
+                    Hash do sorteio (publicado antes da 1ª bola): {round.server_seed_hash ?? "—"}
+                  </p>
                 </div>
               </CardContent>
             </Card>
@@ -262,7 +286,7 @@ function BarPage() {
                             <Button key={p} size="sm" variant="secondary" disabled={busy}
                               onClick={() =>
                                 action(
-                                  () => doWinner({ data: { roundId: round.id, cardId: c.id, pattern: p, prize: prizeFor(p, Number(round.pot)) } }),
+                                  () => doWinner({ data: { roundId: round.id, cardId: c.id, pattern: p, prize: prizeFor(p, round) } }),
                                   "Prêmio confirmado!",
                                 )
                               }>
@@ -277,6 +301,33 @@ function BarPage() {
                 {cards.length === 0 && <p className="text-muted-foreground">Nenhuma cartela vendida ainda.</p>}
               </CardContent>
             </Card>
+
+            <Card>
+              <CardHeader><CardTitle>Caixa da carteira digital</CardTitle></CardHeader>
+              <CardContent className="flex flex-wrap items-end gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="we">E-mail do jogador</Label>
+                  <Input id="we" value={walletEmail} placeholder="cliente@email.com"
+                    onChange={(e) => setWalletEmail(e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="wa">Valor (R$)</Label>
+                  <Input id="wa" type="number" min={1} className="w-28" value={walletAmount}
+                    onChange={(e) => setWalletAmount(Number(e.target.value))} />
+                </div>
+                <Button disabled={busy || !walletEmail}
+                  onClick={() => action(() => doWallet({ data: { email: walletEmail, amount: walletAmount, type: "deposit", note: "Recarga no balcão" } }), "Saldo creditado")}>
+                  Creditar recarga
+                </Button>
+                <Button variant="outline" disabled={busy || !walletEmail}
+                  onClick={() => action(() => doWallet({ data: { email: walletEmail, amount: walletAmount, type: "withdrawal", note: "Saque no balcão" } }), "Saque registrado")}>
+                  Registrar saque
+                </Button>
+                <p className="w-full text-sm text-muted-foreground">
+                  Toda recarga e saque fica no extrato do jogador e no log de auditoria.
+                </p>
+              </CardContent>
+            </Card>
           </>
         )}
       </div>
@@ -284,9 +335,14 @@ function BarPage() {
   );
 }
 
-function prizeFor(pattern: "line" | "double_line" | "full_house", pot: number) {
-  const share = pattern === "line" ? 0.2 : pattern === "double_line" ? 0.3 : 0.5;
-  return Math.round(pot * share * 100) / 100;
+function prizeFor(pattern: "line" | "double_line" | "full_house", round: any) {
+  const pct =
+    pattern === "line"
+      ? Number(round.prize_line_percent ?? 20)
+      : pattern === "double_line"
+        ? Number(round.prize_double_percent ?? 30)
+        : Number(round.prize_full_percent ?? 50);
+  return Math.round(Number(round.pot ?? 0) * (pct / 100) * 100) / 100;
 }
 
 async function openPrintWindow(cards: any[], code: string, venueName: string) {
