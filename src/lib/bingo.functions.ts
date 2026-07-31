@@ -40,7 +40,13 @@ export const getMyAccess = createServerFn({ method: "GET" })
 export const createRound = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ venueId: z.string().uuid(), minutesAhead: z.number().min(0).max(240) }).parse(d),
+    z
+      .object({
+        venueId: z.string().uuid(),
+        minutesAhead: z.number().min(0).max(240),
+        mode: z.enum(["venue", "online"]).default("venue"),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -50,14 +56,25 @@ export const createRound = createServerFn({ method: "POST" })
     const actor = await resolveActor(context.supabase as any, context.userId);
     assertVenueAccess(actor, data.venueId);
     const venue = await getVenue(supabaseAdmin as any, data.venueId);
-    const round = await insertRound(supabaseAdmin as any, venue, context.userId, data.minutesAhead);
+    const round = await insertRound(
+      supabaseAdmin as any,
+      venue,
+      context.userId,
+      data.minutesAhead,
+      data.mode,
+    );
     await audit(supabaseAdmin as any, {
       actor_id: context.userId,
       venue_id: data.venueId,
       action: "round_created",
       entity: "rounds",
       entity_id: round.id,
-      payload: { code: round.code, scheduled_at: round.scheduled_at },
+      payload: {
+        code: round.code,
+        mode: data.mode,
+        scheduled_at: round.scheduled_at,
+        server_seed_hash: round.server_seed_hash,
+      },
     });
     return round;
   });
@@ -87,10 +104,15 @@ export const setRoundStatus = createServerFn({ method: "POST" })
       status: typeof data.status;
       started_at?: string;
       finished_at?: string;
+      seed_revealed_at?: string;
     } = { status: data.status };
     if (data.status === "running" && !(round as any).started_at)
       patch.started_at = new Date().toISOString();
-    if (data.status === "finished") patch.finished_at = new Date().toISOString();
+    if (data.status === "finished" || data.status === "cancelled") {
+      patch.finished_at = new Date().toISOString();
+      // Revela a semente: a partir daqui qualquer um audita a ordem das bolas.
+      if (!(round as any).seed_revealed_at) patch.seed_revealed_at = new Date().toISOString();
+    }
     const { data: updated, error } = await supabaseAdmin
       .from("rounds")
       .update(patch)
