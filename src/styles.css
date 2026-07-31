@@ -181,3 +181,75 @@
 @utility animate-vegas-pulse {
   animation: vegas-pulse 2.2s ease-in-out infinite;
 }
+
+/* ===== Flashboard / telão profissional ===== */
+@keyframes ball-drop {
+  0% { transform: translateY(-40%) scale(0.6) rotate(-25deg); opacity: 0; }
+  60% { transform: translateY(6%) scale(1.06) rotate(4deg); opacity: 1; }
+  100% { transform: translateY(0) scale(1) rotate(0deg); opacity: 1; }
+}
+@utility animate-ball-drop {
+  animation: ball-drop 0.55s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+}
+
+@keyframes flash-hit {
+  0% { transform: scale(0.7); box-shadow: 0 0 0 oklch(0.83 0.16 87 / 0%); }
+  50% { transform: scale(1.18); box-shadow: 0 0 22px oklch(0.83 0.16 87 / 90%); }
+  100% { transform: scale(1); }
+}
+@utility animate-flash-hit {
+  animation: flash-hit 0.6s ease-out both;
+}
+
+@keyframes marquee-run {
+  from { background-position: 0 0; }
+  to { background-position: 44px 0; }
+}
+@utility marquee-lights-animated {
+  background-image: repeating-linear-gradient(
+    90deg,
+    oklch(0.83 0.16 87) 0 6px,
+    oklch(0.63 0.25 12) 6px 12px,
+    transparent 12px 22px
+  );
+  animation: marquee-run 1.1s linear infinite;
+}
+
+@keyframes ticker-slide {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@utility animate-ticker {
+  animation: ticker-slide 28s linear infinite;
+}
+
+@keyframes jackpot-shimmer {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+@utility jackpot-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    oklch(0.74 0.16 72),
+    oklch(0.97 0.09 98),
+    oklch(0.74 0.16 72)
+  );
+  background-size: 220% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: jackpot-shimmer 4s ease-in-out infinite;
+}
+
+@utility felt-surface {
+  background-image:
+    radial-gradient(120% 90% at 50% -10%, oklch(0.48 0.12 155 / 55%), transparent 70%),
+    linear-gradient(180deg, oklch(0.24 0.06 300), oklch(0.16 0.045 300));
+}
+
+@keyframes winner-burst {
+  0% { transform: scale(0.85); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@utility animate-winner-burst {
+  animation: winner-burst 0.45s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
