@@ -541,10 +541,10 @@ export const updateVenue = createServerFn({ method: "POST" })
     z
       .object({
         venueId: z.string().uuid(),
-        round_interval_minutes: z.number().int().min(1).max(180),
-        card_price: z.number().min(0).max(1000),
-        prize_percent: z.number().int().min(0).max(100),
-        auto_draw_seconds: z.number().int().min(2).max(60),
+        round_interval_minutes: z.number().int().min(1).max(180).optional(),
+        card_price: z.number().min(0).max(1000).optional(),
+        prize_percent: z.number().int().min(0).max(100).optional(),
+        auto_draw_seconds: z.number().int().min(2).max(60).optional(),
         prize_line_percent: z.number().int().min(0).max(100).optional(),
         prize_double_percent: z.number().int().min(0).max(100).optional(),
         prize_full_percent: z.number().int().min(0).max(100).optional(),
@@ -561,7 +561,9 @@ export const updateVenue = createServerFn({ method: "POST" })
         { message: "A divisão dos prêmios (linha + dupla + cheia) precisa somar 100%." },
       )
       .refine(
-        (v) => (v.reserve_percent ?? 0) <= 100 - v.prize_percent,
+        (v) =>
+          v.prize_percent === undefined ||
+          (v.reserve_percent ?? 0) <= 100 - v.prize_percent,
         { message: "A reserva não pode ser maior que a margem da plataforma." },
       )
       .parse(d),
@@ -572,7 +574,11 @@ export const updateVenue = createServerFn({ method: "POST" })
     const actor = await resolveActor(context.supabase as any, context.userId);
     assertVenueAccess(actor, data.venueId);
     const { venueId, ...patch } = data;
-    const { error } = await supabaseAdmin.from("venues").update(patch).eq("id", venueId);
+    const clean = Object.fromEntries(
+      Object.entries(patch).filter(([, v]) => v !== undefined),
+    );
+    if (Object.keys(clean).length === 0) throw new Error("Nada para atualizar.");
+    const { error } = await supabaseAdmin.from("venues").update(clean).eq("id", venueId);
     if (error) throw new Error(error.message);
     await audit(supabaseAdmin as any, {
       actor_id: context.userId,
@@ -580,7 +586,7 @@ export const updateVenue = createServerFn({ method: "POST" })
       action: "venue_updated",
       entity: "venues",
       entity_id: venueId,
-      payload: patch,
+      payload: clean,
     });
     return { ok: true };
   });
