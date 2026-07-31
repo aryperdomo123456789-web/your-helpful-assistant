@@ -213,7 +213,9 @@ export const drawBall = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ roundId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { resolveActor, assertVenueAccess, pickBall, audit } = await import("./bingo.server");
+    const { resolveActor, assertVenueAccess, pickBall, getRoundSeed, audit } = await import(
+      "./bingo.server"
+    );
     const actor = await resolveActor(context.supabase as any, context.userId);
     const { data: round } = await supabaseAdmin
       .from("rounds")
@@ -225,7 +227,8 @@ export const drawBall = createServerFn({ method: "POST" })
     if ((round as any).status !== "running") throw new Error("A rodada não está rodando.");
 
     const drawn: number[] = (round as any).drawn_numbers ?? [];
-    const ball = await pickBall(round as any);
+    const seed = await getRoundSeed(supabaseAdmin as any, data.roundId);
+    const ball = await pickBall(round as any, seed);
     const position = drawn.length + 1;
     const { error: drawError } = await supabaseAdmin
       .from("draws")
