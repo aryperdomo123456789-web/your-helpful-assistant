@@ -576,7 +576,7 @@ export const updateVenue = createServerFn({ method: "POST" })
     const { venueId, ...patch } = data;
     const clean = Object.fromEntries(
       Object.entries(patch).filter(([, v]) => v !== undefined),
-    );
+    ) as Record<string, never>;
     if (Object.keys(clean).length === 0) throw new Error("Nada para atualizar.");
     const { error } = await supabaseAdmin.from("venues").update(clean).eq("id", venueId);
     if (error) throw new Error(error.message);
