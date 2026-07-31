@@ -76,6 +76,10 @@ export async function insertRound(
       sales_close_at: scheduledAt,
       card_price: venue.card_price,
       prize_percent: venue.prize_percent,
+      prize_line_percent: venue.prize_line_percent ?? 20,
+      prize_double_percent: venue.prize_double_percent ?? 30,
+      prize_full_percent: venue.prize_full_percent ?? 50,
+      pot: Number(venue.min_guaranteed_pot ?? 0),
       server_seed_hash: serverSeedHash,
       created_by: actorId,
     })

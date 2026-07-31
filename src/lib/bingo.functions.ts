@@ -545,7 +545,25 @@ export const updateVenue = createServerFn({ method: "POST" })
         card_price: z.number().min(0).max(1000),
         prize_percent: z.number().int().min(0).max(100),
         auto_draw_seconds: z.number().int().min(2).max(60),
+        prize_line_percent: z.number().int().min(0).max(100).optional(),
+        prize_double_percent: z.number().int().min(0).max(100).optional(),
+        prize_full_percent: z.number().int().min(0).max(100).optional(),
+        min_guaranteed_pot: z.number().min(0).max(1_000_000).optional(),
+        reserve_percent: z.number().int().min(0).max(100).optional(),
       })
+      .refine(
+        (v) =>
+          v.prize_line_percent === undefined ||
+          (v.prize_line_percent ?? 0) +
+            (v.prize_double_percent ?? 0) +
+            (v.prize_full_percent ?? 0) ===
+            100,
+        { message: "A divisão dos prêmios (linha + dupla + cheia) precisa somar 100%." },
+      )
+      .refine(
+        (v) => (v.reserve_percent ?? 0) <= 100 - v.prize_percent,
+        { message: "A reserva não pode ser maior que a margem da plataforma." },
+      )
       .parse(d),
   )
   .handler(async ({ data, context }) => {
