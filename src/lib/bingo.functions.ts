@@ -302,6 +302,19 @@ export const confirmWinner = createServerFn({ method: "POST" })
         actor_id: context.userId,
         note: `Prêmio ${data.pattern} cartela ${(card as any).serial}`,
       });
+      // Cartela de jogador online/app: prêmio cai direto na carteira, rastreado.
+      if ((card as any).owner_id) {
+        await supabaseAdmin.rpc("wallet_move", {
+          _user_id: (card as any).owner_id,
+          _type: "prize",
+          _amount: Math.abs(data.prize),
+          _reference: `prize:${data.cardId}:${data.pattern}`,
+          _round_id: data.roundId,
+          _card_id: data.cardId,
+          _note: `Prêmio ${data.pattern} · cartela ${(card as any).serial}`,
+          _actor_id: context.userId,
+        } as any);
+      }
     }
     await audit(supabaseAdmin as any, {
       actor_id: context.userId,
