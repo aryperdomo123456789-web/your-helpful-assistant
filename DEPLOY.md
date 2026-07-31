@@ -27,40 +27,61 @@ Edite no Lovable → sobe para o GitHub → rode o deploy no servidor.
 
 ---
 
-## Pre-requisito critico: backend Supabase
+## Pre-requisito: projeto Supabase proprio (BYO)
 
 O app usa funcoes administrativas (abrir rodada, sortear bola, pagar premio, ledger financeiro)
-que precisam da **`SUPABASE_SERVICE_ROLE_KEY`**.
+que precisam da **`SUPABASE_SERVICE_ROLE_KEY`** (nas chaves novas: `sb_secret_...`).
 
-- No **Lovable Cloud** essa chave **NAO esta disponivel**.
-- Para o aaPanel produzir 100%, voce precisa de um **projeto Supabase proprio (BYO)**
-  e colar a `service_role` key no `.env` do servidor.
+No **Lovable Cloud** essa chave **NAO esta disponivel**, entao a producao no aaPanel usa o
+projeto Supabase do cliente. As migracoes ficam versionadas em `supabase/migrations/`.
 
-Sem a service role key o site sobe, mas as acoes administrativas do bingo falham.
+### Subir o schema no banco novo
+
+Cole o conteudo de `supabase/migrations/*.sql` (em ordem) no **SQL Editor** do Supabase.
+
+### Criar o admin dono
+
+1. Authentication -> Users -> **Add user** -> marque **Auto Confirm User**
+   (e-mail e senha do dono).
+2. No SQL Editor:
+
+```sql
+insert into public.user_roles (user_id, role)
+select id, 'admin' from auth.users where email = 'SEU-EMAIL-DE-ADMIN'
+on conflict do nothing;
+```
+
+Alternativa: definir `BOOTSTRAP_ADMIN_EMAIL` no `.env` com o mesmo e-mail e clicar em
+**Reivindicar admin** dentro de `/admin`. Isso so funciona para aquele e-mail exato e
+somente enquanto nao existir nenhum admin no sistema.
+
+Depois de logado, o dono troca e-mail/senha em **/admin -> Minha conta** e cria os demais
+usuarios (jogador, operador de bar ou outro admin) em **/admin -> Equipe -> Criar usuario**.
 
 ---
 
 ## Primeiro deploy (comando unico)
 
-Rode **um unico comando** no servidor. Substitua apenas `COLE_AQUI_A_SERVICE_ROLE_KEY`
-pela chave do seu projeto Supabase.
+Rode **um unico comando** no servidor, trocando os valores do seu projeto Supabase.
 
 ```bash
 export NVM_DIR="$HOME/.nvm" && . "$NVM_DIR/nvm.sh" && nvm use 22 && \
 cd /www/wwwroot/bingo.vr766.com && \
+git pull origin main && \
 cat > .env <<'EOF'
 PORT=7171
 HOST=127.0.0.1
 NODE_ENV=production
-VITE_SUPABASE_URL="https://kemaxsmwbqkhfkffwusc.supabase.co"
-VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_60MLs-s5JTn_0bBU3aunBg_p5yoVEK1"
-VITE_SUPABASE_PROJECT_ID="kemaxsmwbqkhfkffwusc"
-SUPABASE_URL="https://kemaxsmwbqkhfkffwusc.supabase.co"
-SUPABASE_PUBLISHABLE_KEY="sb_publishable_60MLs-s5JTn_0bBU3aunBg_p5yoVEK1"
-SUPABASE_SERVICE_ROLE_KEY="COLE_AQUI_A_SERVICE_ROLE_KEY"
+VITE_SUPABASE_URL="https://SEU-PROJETO.supabase.co"
+VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_XXXX"
+VITE_SUPABASE_PROJECT_ID="SEU-PROJETO"
+SUPABASE_URL="https://SEU-PROJETO.supabase.co"
+SUPABASE_PUBLISHABLE_KEY="sb_publishable_XXXX"
+SUPABASE_SERVICE_ROLE_KEY="sb_secret_XXXX"
+BOOTSTRAP_ADMIN_EMAIL="SEU-EMAIL-DE-ADMIN"
 EOF
 chmod 600 .env && \
-git pull origin main && \
+rm -rf .output && \
 npm install --no-audit --no-fund && \
 NITRO_PRESET=node_server npm run build && \
 npm i -g pm2 >/dev/null 2>&1; pm2 delete bingo >/dev/null 2>&1; \
@@ -68,6 +89,9 @@ PORT=7171 HOST=127.0.0.1 pm2 start .output/server/index.mjs --name bingo --updat
 pm2 save && \
 sleep 4 && echo "===== TESTE =====" && curl -I http://127.0.0.1:7171 && pm2 status
 ```
+
+> O `.env` esta no `.gitignore`. Ele existe apenas no servidor, com `chmod 600`.
+> Nunca cole a `sb_secret_` em chat, README ou commit.
 
 Se tudo der certo, a saida final mostra:
 
