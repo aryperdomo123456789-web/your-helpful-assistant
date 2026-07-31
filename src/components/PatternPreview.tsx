@@ -3,7 +3,7 @@ import { PATTERN_LABEL } from "@/lib/bingo";
 
 const SHAPES: Record<string, number[]> = {
   line: [0],
-  two_lines: [0, 1],
+  double_line: [0, 1],
   full_house: [0, 1, 2],
 };
 
