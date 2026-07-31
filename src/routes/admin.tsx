@@ -171,6 +171,7 @@ function AdminPage() {
         <Tabs defaultValue="venues">
           <TabsList>
             <TabsTrigger value="venues">Bares</TabsTrigger>
+            <TabsTrigger value="economy">Economia</TabsTrigger>
             <TabsTrigger value="rounds">Rodadas</TabsTrigger>
             <TabsTrigger value="ledger">Caixa</TabsTrigger>
             <TabsTrigger value="audit">Auditoria</TabsTrigger>
