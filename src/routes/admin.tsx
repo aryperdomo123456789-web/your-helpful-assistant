@@ -200,6 +200,7 @@ function AdminPage() {
 
           <TabsContent value="rounds">
             <Card><CardContent className="p-0">
+              {/* rodadas */}
               <SimpleTable
                 head={["Rodada", "Bar", "Status", "Bolas", "Prêmio", "Quando"]}
                 rows={data.rounds.map((r: any) => [
