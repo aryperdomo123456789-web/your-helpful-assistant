@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateCard, roundCode } from "./bingo";
+import { drawSequence, randomSeed, sha256Hex } from "./fair";
 
 type Client = SupabaseClient<any, any, any>;
 
@@ -54,17 +55,29 @@ export async function getVenue(admin: Client, venueId: string) {
   return data as any;
 }
 
-export async function insertRound(admin: Client, venue: any, actorId: string, minutesAhead: number) {
+export async function insertRound(
+  admin: Client,
+  venue: any,
+  actorId: string,
+  minutesAhead: number,
+  mode: "venue" | "online" = "venue",
+) {
   const scheduledAt = new Date(Date.now() + minutesAhead * 60_000).toISOString();
+  const serverSeed = randomSeed();
+  const serverSeedHash = await sha256Hex(serverSeed);
   const { data, error } = await admin
     .from("rounds")
     .insert({
       venue_id: venue.id,
       code: roundCode(),
       status: "selling",
+      mode,
       scheduled_at: scheduledAt,
+      sales_close_at: scheduledAt,
       card_price: venue.card_price,
       prize_percent: venue.prize_percent,
+      server_seed: serverSeed,
+      server_seed_hash: serverSeedHash,
       created_by: actorId,
     })
     .select("*")
@@ -81,11 +94,30 @@ export function serialFor(roundCodeValue: string, index: number) {
   return `${roundCodeValue}-${String(index).padStart(4, "0")}`;
 }
 
-export function pickBall(drawn: number[]): number {
+/**
+ * Próxima bola da rodada: vem da sequência determinística da semente comprometida
+ * antes do início (auditável). Rodadas antigas sem semente caem no modo aleatório.
+ */
+export async function pickBall(round: any): Promise<number> {
+  const drawn: number[] = round.drawn_numbers ?? [];
+  if (drawn.length >= 90) throw new Error("Todas as 90 bolas já foram sorteadas.");
+  if (round.server_seed) {
+    const seq = await drawSequence(round.server_seed, round.code);
+    return seq[drawn.length];
+  }
   const remaining: number[] = [];
   for (let n = 1; n <= 90; n++) if (!drawn.includes(n)) remaining.push(n);
-  if (remaining.length === 0) throw new Error("Todas as 90 bolas já foram sorteadas.");
   const bytes = new Uint32Array(1);
   crypto.getRandomValues(bytes);
   return remaining[bytes[0] % remaining.length];
+}
+
+export function prizeShare(round: any, pattern: "line" | "double_line" | "full_house") {
+  const pct =
+    pattern === "line"
+      ? Number(round.prize_line_percent ?? 20)
+      : pattern === "double_line"
+        ? Number(round.prize_double_percent ?? 30)
+        : Number(round.prize_full_percent ?? 50);
+  return Math.round(Number(round.pot ?? 0) * (pct / 100) * 100) / 100;
 }
