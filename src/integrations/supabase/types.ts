@@ -417,8 +417,13 @@ export type Database = {
           id: string
           is_online: boolean
           max_cards_per_player: number
+          min_guaranteed_pot: number
           name: string
+          prize_double_percent: number
+          prize_full_percent: number
+          prize_line_percent: number
           prize_percent: number
+          reserve_percent: number
           round_interval_minutes: number
           slug: string
           updated_at: string
@@ -432,8 +437,13 @@ export type Database = {
           id?: string
           is_online?: boolean
           max_cards_per_player?: number
+          min_guaranteed_pot?: number
           name: string
+          prize_double_percent?: number
+          prize_full_percent?: number
+          prize_line_percent?: number
           prize_percent?: number
+          reserve_percent?: number
           round_interval_minutes?: number
           slug: string
           updated_at?: string
@@ -447,8 +457,13 @@ export type Database = {
           id?: string
           is_online?: boolean
           max_cards_per_player?: number
+          min_guaranteed_pot?: number
           name?: string
+          prize_double_percent?: number
+          prize_full_percent?: number
+          prize_line_percent?: number
           prize_percent?: number
+          reserve_percent?: number
           round_interval_minutes?: number
           slug?: string
           updated_at?: string

@@ -171,6 +171,7 @@ function AdminPage() {
         <Tabs defaultValue="venues">
           <TabsList>
             <TabsTrigger value="venues">Bares</TabsTrigger>
+            <TabsTrigger value="economy">Economia</TabsTrigger>
             <TabsTrigger value="rounds">Rodadas</TabsTrigger>
             <TabsTrigger value="ledger">Caixa</TabsTrigger>
             <TabsTrigger value="audit">Auditoria</TabsTrigger>
@@ -197,8 +198,29 @@ function AdminPage() {
             ))}
           </TabsContent>
 
+          <TabsContent value="economy" className="space-y-4">
+            <EconomyGuide />
+            {data.venues.map((v: any) => (
+              <EconomyCard
+                key={v.id}
+                venue={v}
+                busy={busy}
+                onSave={(patch: any) =>
+                  action(
+                    () => doUpdateVenue({ data: { venueId: v.id, ...patch } }),
+                    "Economia atualizada. Vale a partir da próxima rodada.",
+                  )
+                }
+              />
+            ))}
+            {data.venues.length === 0 && (
+              <p className="text-sm text-muted-foreground">Crie um bar na aba "Bares" para configurar a economia.</p>
+            )}
+          </TabsContent>
+
           <TabsContent value="rounds">
             <Card><CardContent className="p-0">
+              {/* rodadas */}
               <SimpleTable
                 head={["Rodada", "Bar", "Status", "Bolas", "Prêmio", "Quando"]}
                 rows={data.rounds.map((r: any) => [
@@ -361,6 +383,255 @@ function Stat({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
+const PRESETS = [
+  {
+    key: "casa-forte",
+    name: "Casa Forte — 60/40",
+    payout: 60,
+    reserve: 15,
+    hint: "Bar pequeno, público fiel, poucas cartelas por rodada. Margem alta banca prêmio garantido.",
+  },
+  {
+    key: "equilibrado",
+    name: "Equilibrado — 70/30 (recomendado)",
+    payout: 70,
+    reserve: 10,
+    hint: "Padrão do mercado de bingo presencial. Prêmio atrativo e margem saudável pra operação.",
+  },
+  {
+    key: "agressivo",
+    name: "Agressivo — 80/20",
+    payout: 80,
+    reserve: 5,
+    hint: "Sala online / alto volume. Prêmio gordo puxa jogador, a margem vem da quantidade.",
+  },
+  {
+    key: "vitrine",
+    name: "Vitrine — 90/10",
+    payout: 90,
+    reserve: 0,
+    hint: "Só pra evento de lançamento ou noite promocional. Não sustenta operação no longo prazo.",
+  },
+] as const;
+
+function EconomyGuide() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Como configurar a economia (leia antes de mexer)</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4 text-sm text-muted-foreground">
+        <div>
+          <p className="font-semibold text-foreground">1. Payout (RTP) x Margem da plataforma</p>
+          <p>
+            Todo dinheiro de cartela vendida é dividido em duas partes: <strong>payout</strong> (vai
+            pro prêmio da rodada) e <strong>margem</strong> (fica com a plataforma). Se você põe 70%
+            de payout, a casa fica com 30%. É o mesmo conceito de RTP usado pelas grandes operadoras
+            — quanto maior o payout, mais o jogador volta; quanto maior a margem, mais entra no
+            caixa por rodada.
+          </p>
+        </div>
+        <div>
+          <p className="font-semibold text-foreground">2. Divisão dos prêmios</p>
+          <p>
+            O prêmio da rodada é repartido entre <strong>linha</strong>, <strong>dupla linha</strong>{" "}
+            e <strong>cartela cheia</strong>. O padrão profissional do bingo de 90 bolas é{" "}
+            <strong>20 / 30 / 50</strong>: prêmios pequenos cedo mantêm a sala acordada e o grande
+            prêmio segura todo mundo até o fim. A soma tem que dar 100%.
+          </p>
+        </div>
+        <div>
+          <p className="font-semibold text-foreground">3. Prêmio mínimo garantido</p>
+          <p>
+            Valor que a rodada já começa valendo, mesmo com poucas cartelas vendidas. Sai da margem
+            da casa. Serve pra encher sala em horário fraco. Regra de bolso: nunca garanta mais do
+            que a sua margem média de 3 rodadas.
+          </p>
+        </div>
+        <div>
+          <p className="font-semibold text-foreground">4. Reserva técnica</p>
+          <p>
+            Uma fatia da <em>margem</em> separada pra bancar prêmio garantido e imprevistos. Não
+            pode passar do tamanho da margem. Recomendado: 10% no perfil equilibrado.
+          </p>
+        </div>
+        <div className="rounded-lg bg-muted/50 p-3 text-foreground">
+          <p className="font-semibold">Recomendação da casa</p>
+          <p className="text-muted-foreground">
+            Comece em <strong>70% payout / 30% margem</strong>, divisão <strong>20/30/50</strong>,
+            reserva 10% e prêmio garantido 0. Rode uma semana, olhe a aba <strong>Caixa</strong> e só
+            então mexa — 5 pontos por vez, nunca mais que isso. Mudança só vale para rodadas novas;
+            rodada aberta mantém o percentual com que nasceu (isso é o que torna o sistema auditável).
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function EconomyCard({
+  venue,
+  busy,
+  onSave,
+}: {
+  venue: any;
+  busy: boolean;
+  onSave: (patch: any) => void;
+}) {
+  const [form, setForm] = useState({
+    prize_percent: Number(venue.prize_percent ?? 70),
+    prize_line_percent: Number(venue.prize_line_percent ?? 20),
+    prize_double_percent: Number(venue.prize_double_percent ?? 30),
+    prize_full_percent: Number(venue.prize_full_percent ?? 50),
+    min_guaranteed_pot: Number(venue.min_guaranteed_pot ?? 0),
+    reserve_percent: Number(venue.reserve_percent ?? 0),
+  });
+  const [cards, setCards] = useState(100);
+
+  const price = Number(venue.card_price ?? 0);
+  const gross = price * cards;
+  const payout = Math.max((gross * form.prize_percent) / 100, form.min_guaranteed_pot);
+  const margin = gross - payout;
+  const reserve = (margin * form.reserve_percent) / 100;
+  const splitSum =
+    form.prize_line_percent + form.prize_double_percent + form.prize_full_percent;
+  const invalid =
+    splitSum !== 100 || form.reserve_percent > 100 - form.prize_percent;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">
+          {venue.name}{" "}
+          <span className="font-mono text-xs text-muted-foreground">/{venue.slug}</span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        <div className="flex flex-wrap gap-2">
+          {PRESETS.map((p) => (
+            <Button
+              key={p.key}
+              size="sm"
+              variant={form.prize_percent === p.payout ? "default" : "outline"}
+              onClick={() =>
+                setForm({ ...form, prize_percent: p.payout, reserve_percent: p.reserve })
+              }
+              title={p.hint}
+            >
+              {p.name}
+            </Button>
+          ))}
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-sm">
+            <Label>Payout do jogador</Label>
+            <span className="font-mono text-foreground">
+              {form.prize_percent}% jogador · {100 - form.prize_percent}% plataforma
+            </span>
+          </div>
+          <input
+            type="range"
+            min={40}
+            max={95}
+            step={1}
+            value={form.prize_percent}
+            onChange={(e) => setForm({ ...form, prize_percent: Number(e.target.value) })}
+            className="w-full accent-primary"
+          />
+          <div className="flex h-3 overflow-hidden rounded-full bg-muted">
+            <div className="bg-primary" style={{ width: `${form.prize_percent}%` }} />
+            <div className="bg-secondary" style={{ width: `${100 - form.prize_percent}%` }} />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <NumField
+            label="% Linha"
+            value={form.prize_line_percent}
+            onChange={(v) => setForm({ ...form, prize_line_percent: v })}
+          />
+          <NumField
+            label="% Dupla linha"
+            value={form.prize_double_percent}
+            onChange={(v) => setForm({ ...form, prize_double_percent: v })}
+          />
+          <NumField
+            label="% Cartela cheia"
+            value={form.prize_full_percent}
+            onChange={(v) => setForm({ ...form, prize_full_percent: v })}
+          />
+          <NumField
+            label="Prêmio garantido (R$)"
+            step={5}
+            value={form.min_guaranteed_pot}
+            onChange={(v) => setForm({ ...form, min_guaranteed_pot: v })}
+          />
+          <NumField
+            label="Reserva (% da margem)"
+            value={form.reserve_percent}
+            onChange={(v) => setForm({ ...form, reserve_percent: v })}
+          />
+        </div>
+
+        {splitSum !== 100 && (
+          <p className="text-sm text-destructive">
+            A divisão dos prêmios soma {splitSum}%. Precisa fechar exatamente 100%.
+          </p>
+        )}
+        {form.reserve_percent > 100 - form.prize_percent && (
+          <p className="text-sm text-destructive">
+            A reserva ({form.reserve_percent}%) não pode passar da margem ({100 - form.prize_percent}%).
+          </p>
+        )}
+
+        <div className="rounded-xl bg-muted/40 p-4">
+          <div className="mb-3 flex flex-wrap items-end gap-3">
+            <NumField label="Simular cartelas vendidas" value={cards} step={10} onChange={setCards} />
+            <p className="pb-2 text-xs text-muted-foreground">
+              Cartela a {formatMoney(price)} · arrecadação {formatMoney(gross)}
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-4">
+            <MiniStat label="Prêmio total" value={formatMoney(payout)} />
+            <MiniStat label="Margem bruta" value={formatMoney(margin)} />
+            <MiniStat label="Reserva técnica" value={formatMoney(reserve)} />
+            <MiniStat label="Lucro líquido" value={formatMoney(margin - reserve)} />
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <MiniStat
+              label="Linha"
+              value={formatMoney((payout * form.prize_line_percent) / 100)}
+            />
+            <MiniStat
+              label="Dupla linha"
+              value={formatMoney((payout * form.prize_double_percent) / 100)}
+            />
+            <MiniStat
+              label="Cartela cheia"
+              value={formatMoney((payout * form.prize_full_percent) / 100)}
+            />
+          </div>
+        </div>
+
+        <Button disabled={busy || invalid} onClick={() => onSave(form)}>
+          Salvar economia
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function MiniStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg bg-card p-3 ring-1 ring-border">
+      <p className="text-[10px] uppercase tracking-widest text-muted-foreground">{label}</p>
+      <p className="mt-1 text-lg font-bold text-foreground">{value}</p>
+    </div>
+  );
+}
+
 
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
