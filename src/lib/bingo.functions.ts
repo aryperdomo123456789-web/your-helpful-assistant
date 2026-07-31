@@ -533,3 +533,225 @@ export const createVenue = createServerFn({ method: "POST" })
     });
     return venue;
   });
+
+/* ==========================================================================
+ * Plataforma online: carteira do jogador, lobby público, compra e auditoria
+ * ========================================================================== */
+
+/** Lobby público: rodadas online abertas (sem expor a semente secreta). */
+export const listOnlineRounds = createServerFn({ method: "GET" }).handler(async () => {
+  const { createPublicClient } = await import("./public-client.server");
+  const supabase = createPublicClient();
+  const { data, error } = await supabase
+    .from("rounds_public")
+    .select("*, venues(name, slug, card_price)")
+    .eq("mode", "online")
+    .in("status", ["scheduled", "selling", "running", "paused"])
+    .order("scheduled_at", { ascending: true })
+    .limit(20);
+  if (error) throw new Error(error.message);
+  return data ?? [];
+});
+
+/** Saldo + extrato completo do jogador (100% rastreável). */
+export const getWallet = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.from("wallets").upsert(
+      { user_id: context.userId },
+      { onConflict: "user_id", ignoreDuplicates: true },
+    );
+    const [wallet, tx] = await Promise.all([
+      context.supabase.from("wallets").select("*").eq("user_id", context.userId).maybeSingle(),
+      context.supabase
+        .from("wallet_transactions")
+        .select("*")
+        .eq("user_id", context.userId)
+        .order("created_at", { ascending: false })
+        .limit(50),
+    ]);
+    return { wallet: wallet.data, transactions: tx.data ?? [] };
+  });
+
+/** Compra de cartelas online, debitada da carteira de forma atômica. */
+export const buyCardsOnline = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ roundId: z.string().uuid(), quantity: z.number().int().min(1).max(20) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { buildCards, serialFor, audit, getVenue } = await import("./bingo.server");
+
+    const { data: round } = await supabaseAdmin
+      .from("rounds")
+      .select("*")
+      .eq("id", data.roundId)
+      .maybeSingle();
+    if (!round) throw new Error("Rodada não encontrada.");
+    if ((round as any).mode !== "online") throw new Error("Essa rodada é presencial, compre no bar.");
+    if (!["scheduled", "selling"].includes((round as any).status))
+      throw new Error("As vendas dessa rodada já fecharam.");
+
+    const venue = await getVenue(supabaseAdmin as any, (round as any).venue_id);
+    const { count: mine } = await supabaseAdmin
+      .from("cards")
+      .select("id", { count: "exact", head: true })
+      .eq("round_id", data.roundId)
+      .eq("owner_id", context.userId);
+    const limit = Number((venue as any).max_cards_per_player ?? 6);
+    if ((mine ?? 0) + data.quantity > limit)
+      throw new Error(`Limite de ${limit} cartelas por jogador nesta rodada.`);
+
+    const price = Number((round as any).card_price);
+    const total = Math.round(price * data.quantity * 100) / 100;
+    const reference = `buy:${data.roundId}:${context.userId}:${Date.now()}`;
+
+    const { error: payError } = await supabaseAdmin.rpc("wallet_move", {
+      _user_id: context.userId,
+      _type: "card_purchase",
+      _amount: -total,
+      _reference: reference,
+      _round_id: data.roundId,
+      _note: `${data.quantity} cartela(s) · rodada ${(round as any).code}`,
+      _actor_id: context.userId,
+    } as any);
+    if (payError) throw new Error(payError.message);
+
+    const { count } = await supabaseAdmin
+      .from("cards")
+      .select("id", { count: "exact", head: true })
+      .eq("round_id", data.roundId);
+    const start = (count ?? 0) + 1;
+    const rows = buildCards(data.quantity).map((numbers, i) => ({
+      round_id: data.roundId,
+      venue_id: (round as any).venue_id,
+      serial: serialFor((round as any).code, start + i),
+      numbers: numbers as any,
+      source: "app" as const,
+      owner_id: context.userId,
+      price,
+      paid: true,
+    }));
+    const { data: cards, error } = await supabaseAdmin.from("cards").insert(rows).select("*");
+    if (error) {
+      // devolve o dinheiro se a emissão falhar
+      await supabaseAdmin.rpc("wallet_move", {
+        _user_id: context.userId,
+        _type: "refund",
+        _amount: total,
+        _reference: `${reference}:refund`,
+        _round_id: data.roundId,
+        _note: "Estorno: falha ao emitir cartelas",
+      } as any);
+      throw new Error(error.message);
+    }
+
+    await supabaseAdmin.from("ledger").insert(
+      (cards as any[]).map((c) => ({
+        venue_id: (round as any).venue_id,
+        round_id: data.roundId,
+        card_id: c.id,
+        type: "card_sale",
+        amount: price,
+        actor_id: context.userId,
+        note: `Venda online cartela ${c.serial}`,
+      })),
+    );
+    const newPot =
+      Number((round as any).pot) + (total * Number((round as any).prize_percent)) / 100;
+    await supabaseAdmin.from("rounds").update({ pot: newPot }).eq("id", data.roundId);
+
+    await audit(supabaseAdmin as any, {
+      actor_id: context.userId,
+      venue_id: (round as any).venue_id,
+      action: "cards_bought_online",
+      entity: "cards",
+      entity_id: data.roundId,
+      payload: { quantity: data.quantity, total, reference },
+    });
+    return cards;
+  });
+
+/** Caixa/admin credita ou debita a carteira de um jogador (PIX, dinheiro, ajuste). */
+export const adjustWallet = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        email: z.string().email(),
+        amount: z.number().refine((v) => v !== 0, "Informe um valor diferente de zero"),
+        type: z.enum(["deposit", "withdrawal", "adjustment"]),
+        note: z.string().trim().max(160).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveActor, audit } = await import("./bingo.server");
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    if (!actor.isAdmin && !actor.venueId) throw new Error("Sem permissão.");
+    const { data: list } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    const target = list?.users.find(
+      (u) => (u.email ?? "").toLowerCase() === data.email.toLowerCase(),
+    );
+    if (!target) throw new Error("Jogador não encontrado.");
+    const amount = data.type === "withdrawal" ? -Math.abs(data.amount) : data.amount;
+    const { error } = await supabaseAdmin.rpc("wallet_move", {
+      _user_id: target.id,
+      _type: data.type,
+      _amount: amount,
+      _reference: `manual:${target.id}:${Date.now()}`,
+      _note: data.note ?? `${data.type} operado pelo caixa`,
+      _actor_id: context.userId,
+    } as any);
+    if (error) throw new Error(error.message);
+    await audit(supabaseAdmin as any, {
+      actor_id: context.userId,
+      venue_id: actor.venueId,
+      action: `wallet_${data.type}`,
+      entity: "wallet_transactions",
+      entity_id: target.id,
+      payload: { email: data.email, amount },
+    });
+    return { ok: true };
+  });
+
+/** Auditoria pública da rodada: hash, semente revelada e conferência das bolas. */
+export const verifyRound = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ roundId: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    const { createPublicClient } = await import("./public-client.server");
+    const { verifySequence, drawSequence } = await import("./fair");
+    const supabase = createPublicClient();
+    const { data: round, error } = await supabase
+      .from("rounds_public")
+      .select("code, status, drawn_numbers, server_seed, server_seed_hash, seed_revealed_at")
+      .eq("id", data.roundId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!round) throw new Error("Rodada não encontrada.");
+    const r = round as any;
+    if (!r.server_seed) {
+      return {
+        code: r.code,
+        hash: r.server_seed_hash,
+        revealed: false,
+        valid: null as boolean | null,
+        sequence: [] as number[],
+        drawn: r.drawn_numbers ?? [],
+      };
+    }
+    const sequence = await drawSequence(r.server_seed, r.code);
+    const valid = await verifySequence(r.server_seed, r.code, r.drawn_numbers ?? []);
+    return {
+      code: r.code,
+      hash: r.server_seed_hash,
+      seed: r.server_seed,
+      revealed: true,
+      valid,
+      sequence,
+      drawn: r.drawn_numbers ?? [],
+    };
+  });
