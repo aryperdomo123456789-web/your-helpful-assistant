@@ -76,14 +76,28 @@ export async function insertRound(
       sales_close_at: scheduledAt,
       card_price: venue.card_price,
       prize_percent: venue.prize_percent,
-      server_seed: serverSeed,
       server_seed_hash: serverSeedHash,
       created_by: actorId,
     })
     .select("*")
     .single();
   if (error) throw new Error(error.message);
+  // A semente fica numa tabela server-only: ninguém consegue prever as bolas.
+  const { error: seedError } = await admin
+    .from("round_seeds")
+    .insert({ round_id: (data as any).id, server_seed: serverSeed });
+  if (seedError) throw new Error(seedError.message);
   return data as any;
+}
+
+/** Lê a semente secreta da rodada. Só o cliente admin (server-only) consegue. */
+export async function getRoundSeed(admin: Client, roundId: string): Promise<string | null> {
+  const { data } = await admin
+    .from("round_seeds")
+    .select("server_seed")
+    .eq("round_id", roundId)
+    .maybeSingle();
+  return (data as any)?.server_seed ?? null;
 }
 
 export function buildCards(count: number) {
@@ -98,11 +112,11 @@ export function serialFor(roundCodeValue: string, index: number) {
  * Próxima bola da rodada: vem da sequência determinística da semente comprometida
  * antes do início (auditável). Rodadas antigas sem semente caem no modo aleatório.
  */
-export async function pickBall(round: any): Promise<number> {
+export async function pickBall(round: any, serverSeed: string | null): Promise<number> {
   const drawn: number[] = round.drawn_numbers ?? [];
   if (drawn.length >= 90) throw new Error("Todas as 90 bolas já foram sorteadas.");
-  if (round.server_seed) {
-    const seq = await drawSequence(round.server_seed, round.code);
+  if (serverSeed) {
+    const seq = await drawSequence(serverSeed, round.code);
     return seq[drawn.length];
   }
   const remaining: number[] = [];

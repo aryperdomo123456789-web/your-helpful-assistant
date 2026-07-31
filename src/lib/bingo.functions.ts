@@ -7,6 +7,12 @@ export const bootstrapAdmin = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { audit } = await import("./bingo.server");
+    // Só o e-mail dono configurado no servidor pode reivindicar o admin inicial.
+    const ownerEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL ?? "").trim().toLowerCase();
+    const callerEmail = String((context.claims as any)?.email ?? "").trim().toLowerCase();
+    if (!ownerEmail || callerEmail !== ownerEmail) {
+      throw new Error("Esta conta não pode reivindicar o administrador.");
+    }
     const { count } = await supabaseAdmin
       .from("user_roles")
       .select("id", { count: "exact", head: true })
@@ -22,6 +28,110 @@ export const bootstrapAdmin = createServerFn({ method: "POST" })
       entity: "user_roles",
     });
     return { promoted: true };
+  });
+
+/** Admin cria usuários (comuns ou administradores) direto do painel. */
+export const createUser = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        email: z.string().trim().email(),
+        password: z.string().min(8).max(72),
+        displayName: z.string().trim().min(2).max(80).optional(),
+        role: z.enum(["admin", "bar", "player"]),
+        venueId: z.string().uuid().nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveActor, audit } = await import("./bingo.server");
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    if (!actor.isAdmin) throw new Error("Só administrador pode criar usuários.");
+
+    const { data: created, error } = await supabaseAdmin.auth.admin.createUser({
+      email: data.email,
+      password: data.password,
+      email_confirm: true,
+      user_metadata: { display_name: data.displayName ?? data.email.split("@")[0] },
+    });
+    if (error) throw new Error(error.message);
+    const newUserId = created.user!.id;
+
+    const { error: roleError } = await supabaseAdmin
+      .from("user_roles")
+      .upsert(
+        { user_id: newUserId, role: data.role, venue_id: data.venueId ?? null },
+        { onConflict: "user_id,role" },
+      );
+    if (roleError) throw new Error(roleError.message);
+    if (data.venueId) {
+      await supabaseAdmin.from("profiles").update({ venue_id: data.venueId }).eq("id", newUserId);
+    }
+    await audit(supabaseAdmin as any, {
+      actor_id: context.userId,
+      venue_id: data.venueId ?? null,
+      action: "user_created",
+      entity: "auth.users",
+      entity_id: newUserId,
+      payload: { email: data.email, role: data.role },
+    });
+    return { ok: true, userId: newUserId };
+  });
+
+/** Lista os usuários com papel atribuído (visão do admin). */
+export const listTeam = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveActor } = await import("./bingo.server");
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    if (!actor.isAdmin) throw new Error("Só administrador pode ver a equipe.");
+    const { data: roles } = await supabaseAdmin
+      .from("user_roles")
+      .select("user_id, role, venue_id, created_at")
+      .order("created_at", { ascending: false });
+    const { data: list } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    const emailById = new Map((list?.users ?? []).map((u) => [u.id, u.email ?? "—"]));
+    return (roles ?? []).map((r: any) => ({
+      userId: r.user_id,
+      email: emailById.get(r.user_id) ?? "—",
+      role: r.role,
+      venueId: r.venue_id,
+      createdAt: r.created_at,
+    }));
+  });
+
+/** Remove um papel de um usuário (o admin não consegue se auto-remover). */
+export const revokeRole = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({ userId: z.string().uuid(), role: z.enum(["admin", "bar", "player"]) })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { resolveActor, audit } = await import("./bingo.server");
+    const actor = await resolveActor(context.supabase as any, context.userId);
+    if (!actor.isAdmin) throw new Error("Só administrador pode remover acesso.");
+    if (data.userId === context.userId && data.role === "admin")
+      throw new Error("Você não pode remover o seu próprio acesso de administrador.");
+    const { error } = await supabaseAdmin
+      .from("user_roles")
+      .delete()
+      .eq("user_id", data.userId)
+      .eq("role", data.role);
+    if (error) throw new Error(error.message);
+    await audit(supabaseAdmin as any, {
+      actor_id: context.userId,
+      action: "role_revoked",
+      entity: "user_roles",
+      entity_id: data.userId,
+      payload: { role: data.role },
+    });
+    return { ok: true };
   });
 
 export const getMyAccess = createServerFn({ method: "GET" })
@@ -213,7 +323,9 @@ export const drawBall = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ roundId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { resolveActor, assertVenueAccess, pickBall, audit } = await import("./bingo.server");
+    const { resolveActor, assertVenueAccess, pickBall, getRoundSeed, audit } = await import(
+      "./bingo.server"
+    );
     const actor = await resolveActor(context.supabase as any, context.userId);
     const { data: round } = await supabaseAdmin
       .from("rounds")
@@ -225,7 +337,8 @@ export const drawBall = createServerFn({ method: "POST" })
     if ((round as any).status !== "running") throw new Error("A rodada não está rodando.");
 
     const drawn: number[] = (round as any).drawn_numbers ?? [];
-    const ball = await pickBall(round as any);
+    const seed = await getRoundSeed(supabaseAdmin as any, data.roundId);
+    const ball = await pickBall(round as any, seed);
     const position = drawn.length + 1;
     const { error: drawError } = await supabaseAdmin
       .from("draws")

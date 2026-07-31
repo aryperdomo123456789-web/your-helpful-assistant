@@ -3,11 +3,15 @@ import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
 import {
   bootstrapAdmin,
   createVenue,
+  createUser,
   getAdminOverview,
   grantRole,
+  listTeam,
+  revokeRole,
   updateVenue,
 } from "@/lib/bingo.functions";
 import { Button } from "@/components/ui/button";
@@ -40,11 +44,23 @@ function AdminPage() {
   const doCreateVenue = useServerFn(createVenue);
   const doUpdateVenue = useServerFn(updateVenue);
   const doGrant = useServerFn(grantRole);
+  const doCreateUser = useServerFn(createUser);
+  const doListTeam = useServerFn(listTeam);
+  const doRevoke = useServerFn(revokeRole);
 
   const [data, setData] = useState<any>(null);
+  const [team, setTeam] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
   const [newVenue, setNewVenue] = useState({ name: "", slug: "", address: "" });
   const [roleForm, setRoleForm] = useState({ email: "", role: "bar", venueId: "" });
+  const [userForm, setUserForm] = useState({
+    email: "",
+    password: "",
+    displayName: "",
+    role: "player",
+    venueId: "",
+  });
+  const [account, setAccount] = useState({ email: "", password: "", confirm: "" });
 
   useEffect(() => {
     if (!loading && !user) navigate({ to: "/auth", search: { next: "/admin" } as never });
@@ -52,11 +68,44 @@ function AdminPage() {
 
   const refresh = useCallback(async () => {
     setData(await overview({}));
-  }, [overview]);
+    try {
+      setTeam((await doListTeam({})) as any[]);
+    } catch {
+      setTeam([]);
+    }
+  }, [overview, doListTeam]);
+
+  useEffect(() => {
+    if (user?.email) setAccount((a) => ({ ...a, email: a.email || user.email! }));
+  }, [user]);
 
   useEffect(() => {
     if (user) refresh().catch((e) => toast.error(e.message));
   }, [user, refresh]);
+
+  async function saveAccount() {
+    if (account.password && account.password !== account.confirm) {
+      toast.error("As senhas não conferem.");
+      return;
+    }
+    const patch: { email?: string; password?: string } = {};
+    if (account.email && account.email !== user?.email) patch.email = account.email;
+    if (account.password) patch.password = account.password;
+    if (!patch.email && !patch.password) {
+      toast.error("Mude o e-mail ou a senha antes de salvar.");
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase.auth.updateUser(patch);
+    setBusy(false);
+    if (error) return toast.error(error.message);
+    setAccount((a) => ({ ...a, password: "", confirm: "" }));
+    toast.success(
+      patch.email
+        ? "Dados salvos. Confirme o novo e-mail pela caixa de entrada."
+        : "Senha atualizada!",
+    );
+  }
 
   async function action(fn: () => Promise<unknown>, msg: string) {
     setBusy(true);
@@ -126,6 +175,7 @@ function AdminPage() {
             <TabsTrigger value="ledger">Caixa</TabsTrigger>
             <TabsTrigger value="audit">Auditoria</TabsTrigger>
             <TabsTrigger value="team">Equipe</TabsTrigger>
+            <TabsTrigger value="account">Minha conta</TabsTrigger>
           </TabsList>
 
           <TabsContent value="venues" className="space-y-4">
@@ -186,7 +236,49 @@ function AdminPage() {
             </CardContent></Card>
           </TabsContent>
 
-          <TabsContent value="team">
+          <TabsContent value="team" className="space-y-4">
+            <Card>
+              <CardHeader><CardTitle className="text-base">Criar usuário</CardTitle></CardHeader>
+              <CardContent className="flex flex-wrap items-end gap-3">
+                <Field label="Nome" value={userForm.displayName} onChange={(v) => setUserForm({ ...userForm, displayName: v })} />
+                <Field label="E-mail" value={userForm.email} onChange={(v) => setUserForm({ ...userForm, email: v })} />
+                <div className="space-y-2">
+                  <Label>Senha (mín. 8)</Label>
+                  <Input type="password" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Papel</Label>
+                  <select className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+                    value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })}>
+                    <option value="player">Jogador</option>
+                    <option value="bar">Operador do bar</option>
+                    <option value="admin">Administrador</option>
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Bar</Label>
+                  <select className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+                    value={userForm.venueId} onChange={(e) => setUserForm({ ...userForm, venueId: e.target.value })}>
+                    <option value="">Nenhum</option>
+                    {data.venues.map((v: any) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                  </select>
+                </div>
+                <Button disabled={busy}
+                  onClick={() => action(async () => {
+                    await doCreateUser({ data: {
+                      email: userForm.email.trim(),
+                      password: userForm.password,
+                      displayName: userForm.displayName.trim() || undefined,
+                      role: userForm.role as any,
+                      venueId: userForm.venueId || null,
+                    } });
+                    setUserForm({ email: "", password: "", displayName: "", role: "player", venueId: "" });
+                  }, "Usuário criado!")}>
+                  Criar usuário
+                </Button>
+              </CardContent>
+            </Card>
+
             <Card>
               <CardHeader><CardTitle className="text-base">Dar acesso</CardTitle></CardHeader>
               <CardContent className="flex flex-wrap items-end gap-3">
@@ -212,6 +304,46 @@ function AdminPage() {
                   onClick={() => action(() => doGrant({ data: { email: roleForm.email, role: roleForm.role as any, venueId: roleForm.venueId || null } }), "Acesso concedido")}>
                   Conceder
                 </Button>
+              </CardContent>
+            </Card>
+
+            <Card><CardContent className="p-0">
+              <SimpleTable
+                head={["E-mail", "Papel", "Bar", "Desde", ""]}
+                rows={team.map((t: any) => [
+                  t.email,
+                  <Badge key={`${t.userId}-${t.role}`} variant="secondary">{t.role}</Badge>,
+                  data.venues.find((v: any) => v.id === t.venueId)?.name ?? "-",
+                  new Date(t.createdAt).toLocaleDateString("pt-BR"),
+                  <Button key={`rm-${t.userId}-${t.role}`} size="sm" variant="ghost" disabled={busy}
+                    onClick={() => action(() => doRevoke({ data: { userId: t.userId, role: t.role } }), "Acesso removido")}>
+                    Remover
+                  </Button>,
+                ])}
+              />
+            </CardContent></Card>
+          </TabsContent>
+
+          <TabsContent value="account">
+            <Card>
+              <CardHeader><CardTitle className="text-base">Meu login</CardTitle></CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex flex-wrap items-end gap-3">
+                  <Field label="E-mail de acesso" value={account.email} onChange={(v) => setAccount({ ...account, email: v })} />
+                  <div className="space-y-2">
+                    <Label>Nova senha</Label>
+                    <Input type="password" placeholder="deixe vazio para manter"
+                      value={account.password} onChange={(e) => setAccount({ ...account, password: e.target.value })} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Confirmar senha</Label>
+                    <Input type="password" value={account.confirm} onChange={(e) => setAccount({ ...account, confirm: e.target.value })} />
+                  </div>
+                  <Button disabled={busy} onClick={saveAccount}>Salvar</Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Ao trocar o e-mail, o Supabase envia uma confirmação para o novo endereço. A senha muda na hora.
+                </p>
               </CardContent>
             </Card>
           </TabsContent>
