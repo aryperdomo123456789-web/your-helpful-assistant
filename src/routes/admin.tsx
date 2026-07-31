@@ -632,14 +632,6 @@ function MiniStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function StatLegacy({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl bg-card p-5 ring-1 ring-border">
-      <p className="text-xs uppercase tracking-widest text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-black text-foreground">{value}</p>
-    </div>
-  );
-}
 
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
