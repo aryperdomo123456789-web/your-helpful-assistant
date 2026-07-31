@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BarRouteImport } from './routes/bar'
+import { Route as JogarRouteImport } from './routes/jogar'
 import { Route as TvRouteImport } from './routes/tv'
 
 const IndexRoute = IndexRouteImport.update({
@@ -29,6 +30,11 @@ const BarRoute = BarRouteImport.update({
   path: '/bar',
   getParentRoute: () => rootRouteImport,
 } as any)
+const JogarRoute = JogarRouteImport.update({
+  id: '/jogar',
+  path: '/jogar',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TvRoute = TvRouteImport.update({
   id: '/tv',
   path: '/tv',
@@ -39,12 +45,14 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/bar': typeof BarRoute
+  '/jogar': typeof JogarRoute
   '/tv': typeof TvRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/bar': typeof BarRoute
+  '/jogar': typeof JogarRoute
   '/tv': typeof TvRoute
 }
 export interface FileRoutesById {
@@ -52,20 +60,22 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/bar': typeof BarRoute
+  '/jogar': typeof JogarRoute
   '/tv': typeof TvRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/auth' | '/bar' | '/tv'
+  fullPaths: '/' | '/auth' | '/bar' | '/jogar' | '/tv'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/auth' | '/bar' | '/tv'
-  id: '__root__' | '/' | '/auth' | '/bar' | '/tv'
+  to: '/' | '/auth' | '/bar' | '/jogar' | '/tv'
+  id: '__root__' | '/' | '/auth' | '/bar' | '/jogar' | '/tv'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthRoute: typeof AuthRoute
   BarRoute: typeof BarRoute
+  JogarRoute: typeof JogarRoute
   TvRoute: typeof TvRoute
 }
 
@@ -92,6 +102,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BarRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/jogar': {
+      id: '/jogar'
+      path: '/jogar'
+      fullPath: '/jogar'
+      preLoaderRoute: typeof JogarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tv': {
       id: '/tv'
       path: '/tv'
@@ -106,6 +123,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthRoute: AuthRoute,
   BarRoute: BarRoute,
+  JogarRoute: JogarRoute,
   TvRoute: TvRoute,
 }
 export const routeTree = rootRouteImport
